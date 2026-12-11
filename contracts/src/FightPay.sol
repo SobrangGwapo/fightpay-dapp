@@ -32,9 +32,15 @@ contract FightPay {
         AgreementStatus status;
     }
     uint256 private lastAgreementId;
+    address private immutable oracle;
 
     mapping(uint256 => Agreement) private agreements;
     mapping(uint256 => mapping(address => bool)) private hasWithdrawn;
+
+    constructor(address oracleAddress) {
+        require(oracleAddress != address(0), "Oracle address cannot be zero");
+        oracle = oracleAddress;
+    }
 
     function createAndFund(
         string calldata boxerAname,
@@ -76,6 +82,32 @@ contract FightPay {
         }
 
         return agreementId;
+    }
+
+    function getAgreement(
+        uint256 agreementId
+    ) external view returns (Agreement memory) {
+        return _getExistingAgreement(agreementId);
+    }
+
+    function reportResult(uint256 agreementId, AgreementStatus result) external {
+        require(msg.sender == oracle, "Only the oracle can report results");
+
+        Agreement storage agreement = _getExistingAgreement(agreementId);
+        require(agreement.status == AgreementStatus.Pending, "Result already reported");
+        require(result != AgreementStatus.Pending, "Result must be final");
+
+        agreement.status = result;
+    }
+
+    function _getExistingAgreement(
+        uint256 agreementId
+    ) private view returns (Agreement storage) {
+        require(
+            agreementId > 0 && agreementId <= lastAgreementId,
+            "Agreement does not exist"
+        );
+        return agreements[agreementId];
     }
 
     function _validateOutcomePayouts(
