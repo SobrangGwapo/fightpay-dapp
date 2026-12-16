@@ -100,6 +100,28 @@ contract FightPay {
         agreement.status = result;
     }
 
+    function getWithdrawalInfo(
+        uint256 agreementId,
+        address wallet
+    ) external view returns (uint256 availableAmount, bool withdrawn) {
+        Agreement storage agreement = _getExistingAgreement(agreementId);
+        withdrawn = hasWithdrawn[agreementId][wallet];
+        availableAmount = withdrawn ? 0 : _entitlement(agreement, wallet);
+    }
+
+    function withdraw(uint256 agreementId) external {
+        Agreement storage agreement = _getExistingAgreement(agreementId);
+        require(agreement.status != AgreementStatus.Pending, "Agreement is still pending");
+        require(!hasWithdrawn[agreementId][msg.sender], "Already withdrawn");
+
+        uint256 amount = _entitlement(agreement, msg.sender);
+        require(amount > 0, "Nothing to withdraw");
+
+        hasWithdrawn[agreementId][msg.sender] = true;
+        (bool success, ) = payable(msg.sender).call{value: amount}("");
+        require(success, "ETH transfer failed");
+    }
+
     function _getExistingAgreement(
         uint256 agreementId
     ) private view returns (Agreement storage) {
@@ -108,6 +130,60 @@ contract FightPay {
             "Agreement does not exist"
         );
         return agreements[agreementId];
+    }
+
+    function _entitlement(
+        Agreement storage agreement,
+        address wallet
+    ) private view returns (uint256 amount) {
+        AgreementStatus outcome = agreement.status;
+        if (outcome == AgreementStatus.Pending) {
+            return 0;
+        }
+        if (outcome == AgreementStatus.Cancelled) {
+            return wallet == agreement.contractCreator ? agreement.purseAmount : 0;
+        }
+
+        Recipient[] storage recipients = agreement.recipients;
+        uint256 remainingPurse = agreement.purseAmount;
+        for (uint256 i = 0; i < recipients.length; i++) {
+            remainingPurse -= _payoutRule(recipients[i], outcome).fixedAmount;
+        }
+
+        uint256 allocatedAmount;
+        for (uint256 i = 0; i < recipients.length; i++) {
+            Recipient storage recipient = recipients[i];
+            PayoutRule storage rule = _payoutRule(recipient, outcome);
+            uint256 payout = rule.fixedAmount + _percentageOf(remainingPurse, rule.percentage);
+
+            allocatedAmount += payout;
+            if (recipient.walletAddress == wallet) {
+                amount = payout;
+            }
+        }
+
+        if (wallet == agreement.contractCreator) {
+            amount += agreement.purseAmount - allocatedAmount;
+        }
+    }
+
+    function _payoutRule(
+        Recipient storage recipient,
+        AgreementStatus outcome
+    ) private view returns (PayoutRule storage) {
+        if (outcome == AgreementStatus.Win) {
+            return recipient.winPayout;
+        }
+        if (outcome == AgreementStatus.Loss) {
+            return recipient.lossPayout;
+        }
+        return recipient.drawPayout;
+    }
+
+    function _percentageOf(uint256 amount, uint256 percentage) private pure returns (uint256) {
+        uint256 hundreds = amount / 100;
+        uint256 remainder = amount % 100;
+        return hundreds * percentage + (remainder * percentage) / 100;
     }
 
     function _validateOutcomePayouts(
