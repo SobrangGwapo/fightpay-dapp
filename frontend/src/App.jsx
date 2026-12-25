@@ -4,6 +4,12 @@ import {
   MAX_RECIPIENTS, OUTCOMES, newRecipient, parseEth, parseRule, prepareAgreement, previewOutcome,
 } from './agreement.js';
 import { NETWORKS, createAndFund, useWallet, walletError } from './wallet.js';
+import { AgreementLookup } from './AgreementLookup.jsx';
+
+function fundingSuccess(receipt) {
+  const event = receipt.logs.find((log) => log.eventName === 'AgreementCreated');
+  return event ? `Agreement #${event.args.agreementId} created and funded.` : 'Agreement created and funded.';
+}
 
 function renderEth(amount) {
   return `${formatEther(amount).replace(/\.0$/, '')} ETH`;
@@ -165,6 +171,7 @@ function PayoutPreview({ purse, recipients }) {
 
 export function App() {
   const wallet = useWallet();
+  const [view, setView] = useState('create');
   const nextId = useRef(2);
   const fundingInProgress = useRef(false);
   const [boxerA, setBoxerA] = useState('');
@@ -197,7 +204,7 @@ export function App() {
       submitted = { hash: transaction.hash, explorer: wallet.network.explorer };
       setNotice({ ...submitted, message: 'Transaction submitted. Waiting for confirmation…' });
       const receipt = await transaction.wait(1, 120_000);
-      setNotice({ ...submitted, hash: receipt.hash, message: 'Agreement created and funded.', kind: 'success' });
+      setNotice({ ...submitted, hash: receipt.hash, message: fundingSuccess(receipt), kind: 'success' });
     } catch (error) {
       if (error.code === 'TRANSACTION_REPLACED' && !error.cancelled && error.receipt?.status === 1) {
         setNotice({ ...submitted, hash: error.receipt.hash, message: 'Agreement created and funded.', kind: 'success' });
@@ -226,6 +233,14 @@ export function App() {
         </div>
       </header>
       <main className="page">
+        <nav className="view-switch" aria-label="Agreements">
+          <button type="button" className="button outline" aria-pressed={view === 'create'} onClick={() => setView('create')}>Create agreement</button>
+          <button type="button" className="button outline" aria-pressed={view === 'lookup'} onClick={() => setView('lookup')}>Find agreement</button>
+        </nav>
+        <section hidden={view !== 'lookup'}>
+          <AgreementLookup key={wallet.chainId ?? 'offline'} wallet={wallet} />
+        </section>
+        <section hidden={view !== 'create'}>
         <div className="page-heading">
           <h1>Create agreement</h1>
           <p>Set the match purse and decide how recipients are paid for each result.</p>
@@ -280,6 +295,7 @@ export function App() {
           </form>
           <PayoutPreview purse={purse} recipients={recipients} />
         </div>
+        </section>
       </main>
     </>
   );

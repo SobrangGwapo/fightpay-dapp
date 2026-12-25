@@ -21,7 +21,12 @@ export const NETWORKS = {
 const payoutRule = '(uint256 fixedAmount, uint8 percentage)';
 const recipient = `(string name, address walletAddress, ${payoutRule} winPayout, ${payoutRule} lossPayout, ${payoutRule} drawPayout)`;
 const abi = [
+  'event AgreementCreated(uint256 indexed agreementId)',
   `function createAndFund(string boxerAname, string boxerBname, uint256 purseAmount, ${recipient}[] recipients) payable returns (uint256 agreementId)`,
+  `function getAgreement(uint256 agreementId) view returns ((string boxerAname, string boxerBname, address contractCreator, uint256 purseAmount, ${recipient}[] recipients, uint8 status))`,
+  'function getWithdrawalInfo(uint256 agreementId, address wallet) view returns (uint256 availableAmount, bool withdrawn)',
+  'function reportResult(uint256 agreementId, uint8 result)',
+  'function withdraw(uint256 agreementId)',
 ];
 
 function legacyMetaMask() {
@@ -120,9 +125,9 @@ export function useWallet() {
   return { provider, address, chainId, network: NETWORKS[chainId], connect, switchNetwork };
 }
 
-export async function createAndFund(wallet, agreement) {
+export async function fightPayContract(wallet, writable = false) {
   const { address, network, provider } = wallet;
-  if (!address || !network) throw new Error('Connect MetaMask on Anvil or Sepolia.');
+  if (!provider || !network || (writable && !address)) throw new Error('Connect MetaMask on Anvil or Sepolia.');
 
   let contractAddress;
   try {
@@ -136,18 +141,22 @@ export async function createAndFund(wallet, agreement) {
   if (connectedNetwork.chainId !== BigInt(network.id)) {
     throw new Error('The active network changed. Check MetaMask and try again.');
   }
-  const signer = await browserProvider.getSigner(address);
   if (await browserProvider.getCode(contractAddress) === '0x') {
     throw new Error(`No FightPay contract was found at the configured address on ${network.name}.`);
   }
 
-  const contract = new Contract(contractAddress, abi, signer);
+  const runner = writable ? await browserProvider.getSigner(address) : browserProvider;
+  return new Contract(contractAddress, abi, runner);
+}
+
+export async function createAndFund(wallet, agreement) {
+  const contract = await fightPayContract(wallet, true);
   return contract.createAndFund(
     agreement.boxerAName,
     agreement.boxerBName,
     agreement.purseAmount,
     agreement.contractRecipients,
-    { value: agreement.purseAmount, chainId: network.id },
+    { value: agreement.purseAmount, chainId: wallet.network.id },
   );
 }
 

@@ -2,6 +2,8 @@
 pragma solidity ^0.8.31;
 
 contract FightPay {
+    event AgreementCreated(uint256 indexed agreementId);
+
     enum AgreementStatus {
         Pending,
         Win,
@@ -81,6 +83,7 @@ contract FightPay {
             agreement.recipients.push(recipients[i]);
         }
 
+        emit AgreementCreated(agreementId);
         return agreementId;
     }
 
